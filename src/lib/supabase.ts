@@ -17,8 +17,24 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
+    // PKCE returns ?code= to /auth/callback, which detectSessionInUrl exchanges for a session.
+    flowType: 'pkce',
   },
 });
+
+// A disabled provider makes /authorize return a raw JSON error page, so check before redirecting.
+export async function isGoogleProviderEnabled(): Promise<boolean> {
+  try {
+    const res = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+      headers: { apikey: supabaseAnonKey as string },
+    });
+    if (!res.ok) return true;
+    const settings = (await res.json()) as { external?: { google?: boolean } };
+    return settings.external?.google !== false;
+  } catch {
+    return true;
+  }
+}
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'jithendrachowdarygogineni55@gmail.com';
 
@@ -33,12 +49,19 @@ export interface AuthUser {
 export function toAuthUser(user: User | null | undefined): AuthUser | null {
   if (!user) return null;
   const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const pick = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = meta[key];
+      if (typeof value === 'string' && value.trim()) return value.trim();
+    }
+    return null;
+  };
   return {
     uid: user.id,
     email: user.email ?? null,
     emailVerified: Boolean(user.email_confirmed_at),
-    displayName: typeof meta.display_name === 'string' ? meta.display_name : null,
-    photoURL: typeof meta.avatar_url === 'string' ? meta.avatar_url : null,
+    displayName: pick('display_name', 'full_name', 'name'),
+    photoURL: pick('avatar_url', 'picture'),
   };
 }
 

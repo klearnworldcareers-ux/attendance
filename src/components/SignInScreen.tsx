@@ -10,6 +10,7 @@ interface SignInScreenProps {
     email: string,
     password: string
   ) => Promise<string | null>;
+  onGoogleSignIn: () => Promise<void>;
   theme: ThemeMode;
   onToggleTheme: () => void;
   errorMessage: string | null;
@@ -17,11 +18,24 @@ interface SignInScreenProps {
 
 export const SignInScreen: React.FC<SignInScreenProps> = ({
   onSignIn,
+  onGoogleSignIn,
   theme,
   onToggleTheme,
   errorMessage,
 }) => {
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const handleGoogle = async () => {
+    setGoogleLoading(true);
+    setNotice(null);
+    try {
+      await onGoogleSignIn();
+    } finally {
+      // On success the browser navigates to Google; this only matters if it failed to start.
+      setGoogleLoading(false);
+    }
+  };
   const [action, setAction] = useState<'sign-in' | 'sign-up'>('sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -159,6 +173,27 @@ export const SignInScreen: React.FC<SignInScreenProps> = ({
                   {notice}
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => void handleGoogle()}
+                disabled={googleLoading || loading}
+                className="w-full h-12 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-sm font-semibold text-slate-800 dark:text-slate-100 flex items-center justify-center gap-3 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[#B8331A]"
+              >
+                <img
+                  src="https://cdn.jsdelivr.net/gh/devicons/devicon/icons/google/google-original.svg"
+                  alt=""
+                  aria-hidden="true"
+                  className="h-5 w-5"
+                />
+                {googleLoading ? 'Redirecting to Google...' : 'Continue with Google'}
+              </button>
+
+              <div className="flex items-center gap-3" aria-hidden="true">
+                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+                <span className="text-xs text-slate-500 dark:text-slate-400">or use email</span>
+                <div className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+              </div>
 
               <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">

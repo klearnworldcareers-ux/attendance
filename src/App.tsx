@@ -38,7 +38,13 @@ import {
   parseDateISO,
 } from './utils/dateUtils';
 import { buildDefaultHolidays, THEME_STORAGE_KEY } from './utils/seedData';
-import { AuthUser, getAuthRedirectUrl, supabase, toAuthUser } from './lib/supabase';
+import {
+  AuthUser,
+  getAuthRedirectUrl,
+  isGoogleProviderEnabled,
+  supabase,
+  toAuthUser,
+} from './lib/supabase';
 import {
   adminUpdateUserProfile,
   buildUnifiedAdminEmployees,
@@ -148,7 +154,13 @@ export function App() {
   const [authReady, setAuthReady] = useState(false);
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const lastAuthUidRef = useRef<string | null | undefined>(undefined);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (!params.get('error') && !hash.get('error')) return null;
+    window.history.replaceState(null, '', '/');
+    return 'Google sign-in was cancelled or could not be completed. Please try again.';
+  });
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -449,6 +461,28 @@ export function App() {
       }
     }
     return null;
+  };
+
+  const handleGoogleSignIn = async (): Promise<void> => {
+    setAuthError(null);
+    if (!(await isGoogleProviderEnabled())) {
+      setAuthError('Google sign-in is not enabled for this portal yet. Please contact the administrator.');
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: getAuthRedirectUrl(),
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+    if (error) {
+      setAuthError(
+        /provider is not enabled|unsupported provider/i.test(error.message)
+          ? 'Google sign-in is not enabled for this portal yet. Please contact the administrator.'
+          : 'Unable to start Google sign-in. Please try again.'
+      );
+    }
   };
 
   const handleSignOut = async () => {
@@ -1021,7 +1055,8 @@ export function App() {
   if (!authUser) {
     return (
       <SignInScreen
-        onSignIn={handleSignIn}
+          onSignIn={handleSignIn}
+          onGoogleSignIn={handleGoogleSignIn}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         errorMessage={authError}
