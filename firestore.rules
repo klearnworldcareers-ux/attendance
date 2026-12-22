@@ -1,0 +1,531 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Helper Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() > 0
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string
+        && d.size() == 10
+        && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidTimeStr(t) {
+      return t is string
+        && t.size() == 5
+        && t.matches('^([01]\\d|2[0-3]):[0-5]\\d$');
+    }
+
+    function isValidOptionalTimeStr(t) {
+      return t is string
+        && (t.size() == 0 || (t.size() == 5 && t.matches('^([01]\\d|2[0-3]):[0-5]\\d$')));
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'jithendrachowdarygogineni55@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin()
+        || (isVerifiedUser()
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidEmailId(id) {
+      return id is string
+        && id.size() >= 3
+        && id.size() <= 254
+        && id == id.lower()
+        && id.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
+    function isAllowlistedUser() {
+      return isAdmin()
+        || (isVerifiedUser()
+          && request.auth.token.email != null
+          && exists(/databases/$(database)/documents/allowedEmails/$(request.auth.token.email.lower()))
+          && get(/databases/$(database)/documents/allowedEmails/$(request.auth.token.email.lower())).data.active == true);
+    }
+
+    function isApprovedEmployee(uid) {
+      return isAdmin()
+        || (isAllowlistedUser()
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && get(/databases/$(database)/documents/users/$(uid)).data.approvalStatus == 'approved'
+          && get(/databases/$(database)/documents/users/$(uid)).data.active == true);
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidUserProfileShape(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'employeeCode', 'roleTitle',
+          'department', 'employmentType', 'shiftStart', 'shiftEnd',
+          'defaultLocation', 'phone', 'active', 'joinedOn',
+          'approvalStatus', 'reviewNote', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'photoURL', 'employeeCode', 'roleTitle',
+          'department', 'employmentType', 'shiftStart', 'shiftEnd',
+          'defaultLocation', 'phone', 'active', 'joinedOn',
+          'approvalStatus', 'reviewNote', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 24
+        && data.employeeCode.matches('^[A-Za-z0-9\\-_]+$')
+        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 100
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.employmentType in ['Full-Time', 'Intern', 'Part-Time', 'Contract']
+        && isValidTimeStr(data.shiftStart)
+        && isValidTimeStr(data.shiftEnd)
+        && data.defaultLocation is string && data.defaultLocation.size() >= 1 && data.defaultLocation.size() <= 80
+        && data.phone is string && data.phone.size() <= 24
+        && data.active is bool
+        && isValidDateStr(data.joinedOn)
+        && data.approvalStatus in ['pending', 'approved', 'rejected']
+        && data.reviewNote is string && data.reviewNote.size() <= 300
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminGrantShape(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 254
+        && data.grantedBy is string && data.grantedBy.size() > 0 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAttendanceShape(data) {
+      return data.keys().hasAll([
+          'uid', 'date', 'status', 'checkIn', 'checkOut',
+          'location', 'note', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'date', 'status', 'checkIn', 'checkOut',
+          'location', 'note', 'source', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && isValidDateStr(data.date)
+        && data.status in ['P', 'L', 'HD', 'WFH', 'OD', 'SL', 'A']
+        && isValidOptionalTimeStr(data.checkIn)
+        && isValidOptionalTimeStr(data.checkOut)
+        && data.location is string && data.location.size() <= 80
+        && data.note is string && data.note.size() <= 300
+        && data.source in ['self', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaveRequestShape(data) {
+      return data.keys().hasAll([
+          'uid', 'employeeName', 'employeeCode', 'type', 'startDate', 'endDate',
+          'requestedStatus', 'reason', 'status', 'adminComment', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'employeeName', 'employeeCode', 'type', 'startDate', 'endDate',
+          'requestedStatus', 'reason', 'status', 'adminComment', 'reviewedBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 100
+        && data.employeeCode is string && data.employeeCode.size() <= 24
+        && data.type in ['Leave', 'WFH', 'On Duty', 'Correction']
+        && isValidDateStr(data.startDate)
+        && isValidDateStr(data.endDate)
+        && data.requestedStatus in ['SL', 'WFH', 'OD', 'P', 'L', 'HD']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.adminComment is string && data.adminComment.size() <= 300
+        && data.reviewedBy is string && data.reviewedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPolicyShape(data) {
+      return data.keys().hasAll([
+          'shiftStart', 'shiftEnd', 'lateGraceMinutes',
+          'halfDayHours', 'standardDayHours', 'weeklyOffDays', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'shiftStart', 'shiftEnd', 'lateGraceMinutes',
+          'halfDayHours', 'standardDayHours', 'weeklyOffDays', 'updatedAt'
+        ])
+        && isValidTimeStr(data.shiftStart)
+        && isValidTimeStr(data.shiftEnd)
+        && data.lateGraceMinutes is number && data.lateGraceMinutes >= 0 && data.lateGraceMinutes <= 180
+        && data.halfDayHours is number && data.halfDayHours >= 1 && data.halfDayHours <= 12
+        && data.standardDayHours is number && data.standardDayHours >= 1 && data.standardDayHours <= 16
+        && data.weeklyOffDays is list && data.weeklyOffDays.size() <= 7
+        && (data.weeklyOffDays.size() == 0 || data.weeklyOffDays[0] is int)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHolidaysShape(data) {
+      return data.keys().hasAll(['items', 'updatedAt'])
+        && data.keys().hasOnly(['items', 'updatedAt'])
+        && data.items is list && data.items.size() <= 50
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRosterShape(data) {
+      return data.keys().hasAll([
+          'employeeCode', 'name', 'roleTitle', 'department', 'employmentType',
+          'email', 'defaultLocation', 'shiftStart', 'shiftEnd', 'joinedOn',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'employeeCode', 'name', 'roleTitle', 'department', 'employmentType',
+          'email', 'defaultLocation', 'shiftStart', 'shiftEnd', 'joinedOn',
+          'photoPath', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.employeeCode is string && data.employeeCode.size() >= 1 && data.employeeCode.size() <= 24
+        && data.employeeCode.matches('^[A-Za-z0-9\\-_]+$')
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 100
+        && data.department is string && data.department.size() >= 1 && data.department.size() <= 80
+        && data.employmentType in ['Full-Time', 'Intern', 'Part-Time', 'Contract']
+        && data.email is string && data.email.size() <= 254
+        && data.defaultLocation is string && data.defaultLocation.size() >= 1 && data.defaultLocation.size() <= 80
+        && isValidTimeStr(data.shiftStart)
+        && isValidTimeStr(data.shiftEnd)
+        && isValidDateStr(data.joinedOn)
+        && (!('photoPath' in data) || (data.photoPath is string && data.photoPath.size() <= 300))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllowedEmailShape(data) {
+      return data.keys().hasAll([
+          'email', 'name', 'employeeCode', 'active', 'addedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'email', 'name', 'employeeCode', 'active', 'addedBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidEmailId(data.email)
+        && data.name is string && data.name.size() <= 100
+        && data.employeeCode is string && data.employeeCode.size() <= 24
+        && data.active is bool
+        && data.addedBy is string && data.addedBy.size() > 0 && data.addedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- /users/{uid} ----------
+    match /users/{uid} {
+      // PII isolated: only profile owner or admin may read
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidUserProfileShape(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(uid)
+            && isAllowlistedUser()
+            && incoming().email == request.auth.token.email
+            && incoming().active == true
+            && incoming().approvalStatus == 'approved'
+            && incoming().reviewNote == ''
+            && incoming().reviewedBy == '')
+          || isAdmin()
+        );
+
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidUserProfileShape(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin can edit organizational fields and approve/reject company membership
+          (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'employeeCode', 'roleTitle',
+              'department', 'employmentType', 'shiftStart', 'shiftEnd',
+              'defaultLocation', 'phone', 'active', 'joinedOn',
+              'approvalStatus', 'reviewNote', 'reviewedBy', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Allowlisted owner can update personal contact & preferences only
+          (isOwner(uid)
+            && isAllowlistedUser()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'phone', 'defaultLocation', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(uid) && isAdmin();
+
+      // ---------- /users/{uid}/attendance/{dateStr} ----------
+      match /attendance/{dateStr} {
+        allow get: if isValidId(uid)
+          && isValidDateStr(dateStr)
+          && (isOwner(uid) || isAdmin());
+        allow list: if isOwner(uid) || isAdmin();
+
+        allow create: if isValidId(uid)
+          && isValidDateStr(dateStr)
+          && isVerifiedUser()
+          && isValidAttendanceShape(incoming())
+          && incoming().uid == uid
+          && incoming().date == dateStr
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(uid))
+          && (
+            (isAdmin() && incoming().source == 'admin')
+            ||
+            (isOwner(uid)
+              && isApprovedEmployee(uid)
+              && incoming().source == 'self'
+              && incoming().status in ['P', 'L', 'HD', 'WFH', 'OD'])
+          );
+
+        allow update: if isValidId(uid)
+          && isValidDateStr(dateStr)
+          && isVerifiedUser()
+          && isValidAttendanceShape(incoming())
+          && incoming().uid == existing().uid
+          && incoming().date == existing().date
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Tier 1: Admin override
+            (isAdmin()
+              && incoming().source == 'admin'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'checkIn', 'checkOut', 'location', 'note', 'source', 'updatedAt'
+              ]))
+            ||
+            // Tier 2: Approved employee self check-in/out (cannot overwrite admin-locked record)
+            (isOwner(uid)
+              && isApprovedEmployee(uid)
+              && existing().source == 'self'
+              && incoming().source == 'self'
+              && incoming().status in ['P', 'L', 'HD', 'WFH', 'OD']
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'checkIn', 'checkOut', 'location', 'note', 'source', 'updatedAt'
+              ]))
+          );
+
+        allow delete: if isValidId(uid) && isValidDateStr(dateStr) && isAdmin();
+      }
+    }
+
+    // ---------- /admins/{uid} ----------
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isBootstrappedAdmin()
+        && isValidAdminGrantShape(incoming())
+        && incoming().uid == uid
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+
+    // ---------- /leaveRequests/{requestId} ----------
+    match /leaveRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && isSignedIn()
+        && (existing().uid == request.auth.uid || isAdmin());
+
+      allow list: if isSignedIn()
+        && (existing().uid == request.auth.uid || isAdmin());
+
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidLeaveRequestShape(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminComment == ''
+        && incoming().reviewedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isApprovedEmployee(request.auth.uid);
+
+      allow update: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidLeaveRequestShape(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin approves/rejects request
+          (isAdmin()
+            && incoming().status in ['approved', 'rejected', 'pending']
+            && incoming().reviewedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'adminComment', 'reviewedBy', 'updatedAt'
+            ]))
+          ||
+          // Tier 2: Owner updates details ONLY while still pending (terminal state lock)
+          (existing().uid == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'pending'
+            && incoming().adminComment == ''
+            && incoming().reviewedBy == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'type', 'startDate', 'endDate', 'requestedStatus', 'reason', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isValidId(requestId)
+        && isVerifiedUser()
+        && (isAdmin() || (existing().uid == request.auth.uid && existing().status == 'pending'));
+    }
+
+    // ---------- /settings/policy ----------
+    match /settings/policy {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidPolicyShape(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------- /settings/holidays ----------
+    match /settings/holidays {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin()
+        && isValidHolidaysShape(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // ---------- /roster/{rosterId} ----------
+    match /roster/{rosterId} {
+      allow get: if isValidId(rosterId) && isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isValidId(rosterId)
+        && isAdmin()
+        && isValidRosterShape(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(rosterId)
+        && isAdmin()
+        && isValidRosterShape(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'employeeCode', 'name', 'roleTitle', 'department', 'employmentType',
+          'email', 'defaultLocation', 'shiftStart', 'shiftEnd', 'joinedOn',
+          'photoPath', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isValidId(rosterId) && isAdmin();
+
+      // Admin-only attendance for roster members who haven't signed in with Google yet
+      match /attendance/{dateStr} {
+        allow get: if isValidId(rosterId) && isValidDateStr(dateStr) && isAdmin();
+        allow list: if isAdmin();
+
+        allow create: if isValidId(rosterId)
+          && isValidDateStr(dateStr)
+          && isAdmin()
+          && isValidAttendanceShape(incoming())
+          && incoming().uid == rosterId
+          && incoming().date == dateStr
+          && incoming().source == 'admin'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/roster/$(rosterId));
+
+        allow update: if isValidId(rosterId)
+          && isValidDateStr(dateStr)
+          && isAdmin()
+          && isValidAttendanceShape(incoming())
+          && incoming().uid == existing().uid
+          && incoming().date == existing().date
+          && incoming().source == 'admin'
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'checkIn', 'checkOut', 'location', 'note', 'source', 'updatedAt'
+          ]);
+
+        allow delete: if isValidId(rosterId) && isValidDateStr(dateStr) && isAdmin();
+      }
+    }
+
+    // ---------- /allowedEmails/{emailId} ----------
+    match /allowedEmails/{emailId} {
+      // Signed-in user may only check their own email doc (no email enumeration); admins can list all
+      allow get: if isValidEmailId(emailId)
+        && isVerifiedUser()
+        && (request.auth.token.email.lower() == emailId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidEmailId(emailId)
+        && isAdmin()
+        && isValidAllowedEmailShape(incoming())
+        && incoming().email == emailId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidEmailId(emailId)
+        && isAdmin()
+        && isValidAllowedEmailShape(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'employeeCode', 'active', 'addedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isValidEmailId(emailId) && isAdmin();
+    }
+  }
+}

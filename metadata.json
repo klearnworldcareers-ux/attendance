@@ -1,0 +1,6 @@
+{
+  "name": "K-Learn World — Employee Attendance Sheet",
+  "description": "Employee attendance register, daily check-in tracking, monthly matrix, and printable reports for K-Learn World (K-Learnworld Private Limited — Spark of Growth).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

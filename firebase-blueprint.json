@@ -1,0 +1,522 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated portal employee profile with private contact details and shift assignment.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified employee Google email address.",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Employee full name.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile avatar URL.",
+          "maxLength": 500
+        },
+        "employeeCode": {
+          "type": "string",
+          "description": "Organization employee code such as KLW-001.",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9\\-_]+$"
+        },
+        "roleTitle": {
+          "type": "string",
+          "description": "Job title or designation.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "description": "Assigned K-Learn World department.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "employmentType": {
+          "type": "string",
+          "enum": ["Full-Time", "Intern", "Part-Time", "Contract"],
+          "description": "Employment classification."
+        },
+        "shiftStart": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "shiftEnd": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "defaultLocation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "joinedOn": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Admin verification state confirming whether the user belongs to K-Learn World."
+        },
+        "reviewNote": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional note left by an admin when approving or rejecting access."
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the admin who verified or rejected the account."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "employeeCode",
+        "roleTitle",
+        "department",
+        "employmentType",
+        "shiftStart",
+        "shiftEnd",
+        "defaultLocation",
+        "phone",
+        "active",
+        "joinedOn",
+        "approvalStatus",
+        "reviewNote",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminGrant": {
+      "title": "AdminGrant",
+      "description": "Marker document granting portal administrator access to a user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "grantedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "AttendanceEntry": {
+      "title": "AttendanceEntry",
+      "description": "Daily attendance record owned by a specific employee UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "status": {
+          "type": "string",
+          "enum": ["P", "L", "HD", "WFH", "OD", "SL", "A"]
+        },
+        "checkIn": {
+          "type": "string",
+          "pattern": "^$|^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "checkOut": {
+          "type": "string",
+          "pattern": "^$|^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "source": {
+          "type": "string",
+          "enum": ["self", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "date",
+        "status",
+        "checkIn",
+        "checkOut",
+        "location",
+        "note",
+        "source",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LeaveRequest": {
+      "title": "LeaveRequest",
+      "description": "Employee-submitted leave, WFH, on-duty, or attendance correction request.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "employeeName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "employeeCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "type": {
+          "type": "string",
+          "enum": ["Leave", "WFH", "On Duty", "Correction"]
+        },
+        "startDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "endDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "requestedStatus": {
+          "type": "string",
+          "enum": ["SL", "WFH", "OD", "P", "L", "HD"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "adminComment": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "reviewedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "employeeName",
+        "employeeCode",
+        "type",
+        "startDate",
+        "endDate",
+        "requestedStatus",
+        "reason",
+        "status",
+        "adminComment",
+        "reviewedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttendancePolicyDoc": {
+      "title": "AttendancePolicyDoc",
+      "description": "Shared company shift hours, late grace minutes, and weekly off days.",
+      "type": "object",
+      "properties": {
+        "shiftStart": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "shiftEnd": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "lateGraceMinutes": {
+          "type": "number"
+        },
+        "halfDayHours": {
+          "type": "number"
+        },
+        "standardDayHours": {
+          "type": "number"
+        },
+        "weeklyOffDays": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "shiftStart",
+        "shiftEnd",
+        "lateGraceMinutes",
+        "halfDayHours",
+        "standardDayHours",
+        "weeklyOffDays",
+        "updatedAt"
+      ]
+    },
+    "HolidayCalendarDoc": {
+      "title": "HolidayCalendarDoc",
+      "description": "Shared company holiday calendar stored in a single bounded document.",
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["items", "updatedAt"]
+    },
+    "RosterMember": {
+      "title": "RosterMember",
+      "description": "Admin-managed K-Learn World staff directory record for tracking expected team members.",
+      "type": "object",
+      "properties": {
+        "employeeCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "pattern": "^[A-Za-z0-9\\-_]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "roleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "employmentType": {
+          "type": "string",
+          "enum": ["Full-Time", "Intern", "Part-Time", "Contract"]
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "defaultLocation": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "shiftStart": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "shiftEnd": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5
+        },
+        "joinedOn": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "photoPath": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "employeeCode",
+        "name",
+        "roleTitle",
+        "department",
+        "employmentType",
+        "email",
+        "defaultLocation",
+        "shiftStart",
+        "shiftEnd",
+        "joinedOn",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AllowedEmail": {
+      "title": "AllowedEmail",
+      "description": "Admin-managed allowlist entry permitting a verified Google email address to enter the K-Learn World attendance portal.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercased Google email address matching the document ID.",
+          "maxLength": 254
+        },
+        "name": {
+          "type": "string",
+          "description": "Optional employee full name associated with this email.",
+          "maxLength": 100
+        },
+        "employeeCode": {
+          "type": "string",
+          "description": "Optional K-Learn World employee code such as KLW-002.",
+          "maxLength": 24
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "addedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "email",
+        "name",
+        "employeeCode",
+        "active",
+        "addedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private employee profile documents readable only by the owner or an admin."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminGrant" },
+      "description": "Admin role grant documents managed exclusively by the bootstrapped admin."
+    },
+    "/users/{uid}/attendance/{dateStr}": {
+      "schema": { "$ref": "#/entities/AttendanceEntry" },
+      "description": "Per-employee daily attendance records isolated by user UID."
+    },
+    "/leaveRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/LeaveRequest" },
+      "description": "Employee leave, WFH, on-duty, and attendance correction requests."
+    },
+    "/settings/policy": {
+      "schema": { "$ref": "#/entities/AttendancePolicyDoc" },
+      "description": "Organization shift hours, grace period, and weekly off configuration."
+    },
+    "/settings/holidays": {
+      "schema": { "$ref": "#/entities/HolidayCalendarDoc" },
+      "description": "Organization holiday calendar."
+    },
+    "/roster/{rosterId}": {
+      "schema": { "$ref": "#/entities/RosterMember" },
+      "description": "Admin-only directory of K-Learn World team members."
+    },
+    "/roster/{rosterId}/attendance/{dateStr}": {
+      "schema": { "$ref": "#/entities/AttendanceEntry" },
+      "description": "Admin-managed daily attendance for pre-added roster members before they sign in."
+    },
+    "/allowedEmails/{emailId}": {
+      "schema": { "$ref": "#/entities/AllowedEmail" },
+      "description": "Strict email allowlist controlling which verified Google accounts can enter the portal."
+    }
+  }
+}
