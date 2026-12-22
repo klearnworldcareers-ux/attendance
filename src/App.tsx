@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { CheckCheck, Download, X } from 'lucide-react';
 import {
   AttendanceMap,
@@ -39,7 +38,13 @@ import {
   parseDateISO,
 } from './utils/dateUtils';
 import { buildDefaultHolidays, THEME_STORAGE_KEY } from './utils/seedData';
-import { auth, googleProvider } from './lib/firebase';
+import {
+  AuthUser,
+  getAuthRedirectUrl,
+  isGoogleProviderEnabled,
+  supabase,
+  toAuthUser,
+} from './lib/supabase';
 import {
   adminUpdateUserProfile,
   buildUnifiedAdminEmployees,
@@ -147,8 +152,15 @@ function toAttendanceMap(
 
 export function App() {
   const [authReady, setAuthReady] = useState(false);
-  const [authUser, setAuthUser] = useState<User | null>(null);
-  const [authError, setAuthError] = useState<string | null>(null);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const lastAuthUidRef = useRef<string | null | undefined>(undefined);
+  const [authError, setAuthError] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    if (!params.get('error') && !hash.get('error')) return null;
+    window.history.replaceState(null, '', '/');
+    return 'Google sign-in was cancelled or could not be completed. Please try again.';
+  });
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -237,7 +249,7 @@ export function App() {
 
   // Auth listener
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
+    const handleUser = async (user: AuthUser | null) => {
       setAuthError(null);
       setAuthUser(user);
       if (!user) {
@@ -316,8 +328,21 @@ export function App() {
         setProfileLoading(false);
         setAuthReady(true);
       }
+    };
+
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
+      const user = toAuthUser(session?.user);
+      const uid = user?.uid ?? null;
+      // Token refreshes re-fire this listener; only reload when the signed-in account changes.
+      if (uid === lastAuthUidRef.current && event !== 'USER_UPDATED') return;
+      lastAuthUidRef.current = uid;
+      if (user && window.location.pathname.startsWith('/auth/callback')) {
+        window.history.replaceState(null, '', '/');
+      }
+      // Defer Supabase queries out of the auth callback to avoid client lock deadlocks.
+      window.setTimeout(() => void handleUser(user), 0);
     });
-    return unsub;
+    return () => subscription.subscription.unsubscribe();
   }, []);
 
   // Load personal data for active month (only once email is allowlisted or admin)
@@ -392,23 +417,76 @@ export function App() {
     void refreshAdminData();
   }, [profile, isAdmin, refreshAdminData]);
 
-  const handleSignIn = async () => {
+  const handleSignIn = async (
+    action: 'sign-in' | 'sign-up',
+    email: string,
+    password: string
+  ): Promise<string | null> => {
     setAuthError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Google sign-in was cancelled or blocked.';
+    if (action === 'sign-up') {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: { emailRedirectTo: getAuthRedirectUrl() },
+      });
+      if (error) {
+        if (error.status === 429) {
+          setAuthError('Too many attempts. Please wait a few minutes and try again.');
+        } else if (error.code === 'weak_password' || /password/i.test(error.message)) {
+          setAuthError('Password is too weak. Use at least 8 characters.');
+        } else {
+          setAuthError('Unable to create the account. Please check the email and try again.');
+        }
+        return null;
+      }
+      if (!data.session) {
+        return 'Check your inbox to confirm your email, then sign in.';
+      }
+      return null;
+    }
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    });
+    if (error) {
+      if (error.code === 'email_not_confirmed') {
+        setAuthError('Please confirm your email address before signing in.');
+      } else if (error.status === 429) {
+        setAuthError('Too many attempts. Please wait a few minutes and try again.');
+      } else if (error.status === 400) {
+        setAuthError('Invalid email or password.');
+      } else {
+        setAuthError('Sign-in failed unexpectedly. Please try again.');
+      }
+    }
+    return null;
+  };
+
+  const handleGoogleSignIn = async (): Promise<void> => {
+    setAuthError(null);
+    if (!(await isGoogleProviderEnabled())) {
+      setAuthError('Google sign-in is not enabled for this portal yet. Please contact the administrator.');
+      return;
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: getAuthRedirectUrl(),
+        queryParams: { prompt: 'select_account' },
+      },
+    });
+    if (error) {
       setAuthError(
-        message.includes('popup-closed')
-          ? 'Sign-in window closed before completing.'
-          : message
+        /provider is not enabled|unsupported provider/i.test(error.message)
+          ? 'Google sign-in is not enabled for this portal yet. Please contact the administrator.'
+          : 'Unable to start Google sign-in. Please try again.'
       );
     }
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
+    await supabase.auth.signOut();
   };
 
   const handleOnboardingComplete = async (data: {
@@ -977,7 +1055,8 @@ export function App() {
   if (!authUser) {
     return (
       <SignInScreen
-        onSignIn={handleSignIn}
+          onSignIn={handleSignIn}
+          onGoogleSignIn={handleGoogleSignIn}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         errorMessage={authError}

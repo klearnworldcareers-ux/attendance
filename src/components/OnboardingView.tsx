@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { User } from 'firebase/auth';
+import { AuthUser as User } from '../lib/supabase';
 import {
   DEFAULT_DEPARTMENTS,
   INITIAL_EMPLOYEES,

@@ -39,6 +39,8 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    // Expose the Supabase integration's public NEXT_PUBLIC_* vars (URL, anon key, redirect URL) to the client.
+    envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
