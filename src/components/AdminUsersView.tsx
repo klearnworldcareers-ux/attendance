@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_DEPARTMENTS, WORK_LOCATIONS } from '../data/organization';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/firebase';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../lib/supabase';
 import { normalizeEmail } from '../lib/portalService';
 import { EmploymentType } from '../types/attendance';
 import { AllowedEmail, RosterMember, UserProfile } from '../types/portal';
